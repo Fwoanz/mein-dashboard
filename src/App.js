@@ -70,7 +70,30 @@ export default function Dashboard() {
   ]);
   const [newReminder, setNewReminder] = useState({ text: "", time: "", date: getToday() });
   const [healthData, setHealthData] = useState(null);
+  const [garminLoading, setGarminLoading] = useState(true);
   const budget = 1200;
+
+  // Garmin Daten automatisch laden
+  useEffect(() => {
+    fetch("/garmin_data.json")
+      .then(r => r.json())
+      .then(d => {
+        setHealthData({
+          steps: d.steps || 0,
+          sleep_hours: d.sleep_hours || null,
+          deep_sleep_hours: d.deep_sleep_hours || null,
+          rem_sleep_hours: d.rem_sleep_hours || null,
+          body_battery: d.body_battery || null,
+          avg_stress: d.avg_stress || null,
+          resting_hr: d.resting_hr || null,
+          recommendation: d.recommendation || null,
+          date: d.date || null,
+          source: "garmin",
+        });
+        setGarminLoading(false);
+      })
+      .catch(() => setGarminLoading(false));
+  }, []);
 
   useEffect(() => { const t = setInterval(() => setTime(new Date()), 1000); return () => clearInterval(t); }, []);
 
@@ -87,53 +110,7 @@ export default function Dashboard() {
     }));
   };
 
-  const parseHealthFile = (file, content) => {
-    if (file.name.endsWith(".xml")) {
-      const parser = new DOMParser();
-      const xml = parser.parseFromString(content, "text/xml");
-      const records = xml.querySelectorAll("Record");
-      const data = { steps: 0, sleep: null, heartRate: [], weight: null };
-      records.forEach(r => {
-        const type = r.getAttribute("type") || "";
-        const val = parseFloat(r.getAttribute("value"));
-        const date = r.getAttribute("startDate")?.split(" ")[0];
-        if (date !== getToday()) return;
-        if (type.includes("StepCount")) data.steps += val || 0;
-        if (type.includes("HeartRate")) data.heartRate.push(val);
-        if (type.includes("BodyMass")) data.weight = val;
-      });
-      if (data.heartRate.length) data.heartRate = Math.round(data.heartRate.reduce((a, b) => a + b) / data.heartRate.length);
-      else data.heartRate = null;
-      setHealthData(data);
-    } else if (file.name.endsWith(".json")) {
-      try {
-        const d = JSON.parse(content);
-        setHealthData({
-          steps: d.steps || d.totalSteps || 0,
-          sleep: d.sleepingSeconds ? Math.round(d.sleepingSeconds / 360) / 10 : null,
-          heartRate: d.averageHeartRate || d.restingHeartRate || null,
-          bodyBattery: d.bodyBatteryChargedValue || d.bodyBattery || null,
-          stress: d.averageStressLevel || null,
-          weight: d.weight || null,
-        });
-      } catch { alert("Datei konnte nicht gelesen werden."); }
-    }
-  };
 
-  const getCoachMessage = () => {
-    if (!healthData) return null;
-    if (healthData.bodyBattery !== null && healthData.bodyBattery !== undefined) {
-      if (healthData.bodyBattery > 70) return { msg: "💪 Body Battery hoch – perfekter Tag für intensives Training!", color: "#34d399" };
-      if (healthData.bodyBattery > 40) return { msg: "🏃 Mittlere Energie – leichter Lauf oder moderate Aktivität.", color: "#f59e0b" };
-      return { msg: "😴 Body Battery niedrig – heute Erholung, Yoga oder Spaziergang.", color: "#f87171" };
-    }
-    if (healthData.sleep) {
-      if (healthData.sleep >= 7.5) return { msg: "💪 Gut geschlafen – du bist erholt, ideal für intensives Training!", color: "#34d399" };
-      if (healthData.sleep >= 6) return { msg: "🏃 Ausreichend Schlaf – moderate Aktivität empfohlen.", color: "#f59e0b" };
-      return { msg: "😴 Wenig Schlaf – lieber leichte Bewegung und früh schlafen.", color: "#f87171" };
-    }
-    return { msg: "Nicht genug Daten für eine Empfehlung.", color: "#4a4a6a" };
-  };
 
   return (
     <div style={{ minHeight: "100vh", background: "#080810", fontFamily: "'DM Mono', monospace", color: "#e8e6f0" }}>
@@ -477,58 +454,86 @@ export default function Dashboard() {
         {/* HEALTH */}
         {tab === "Health" && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
-            <Card title="Daten importieren" accent="#f472b6" icon="❤">
-              <div style={{ fontSize: 12, color: "#6b6b9a", marginBottom: 14, lineHeight: 1.8 }}>
-                <strong style={{ color: "#f472b6" }}>Garmin:</strong> Garmin Connect App → Profil → Daten exportieren → JSON hier laden.<br />
-                <strong style={{ color: "#f472b6" }}>Apple Health:</strong> Health App → Profil → Daten exportieren → export.xml laden.
-              </div>
-              <label style={{ display: "block", padding: 20, borderRadius: 10, border: "2px dashed #2a2a4a", textAlign: "center", cursor: "pointer", color: "#4a4a6a", fontSize: 12, lineHeight: 1.8 }}>
-                📁 Datei hier ablegen oder klicken<br />
-                <span style={{ fontSize: 10, color: "#2a2a4a" }}>.xml oder .json</span>
-                <input type="file" accept=".xml,.json" style={{ display: "none" }} onChange={e => {
-                  const file = e.target.files[0];
-                  if (!file) return;
-                  const reader = new FileReader();
-                  reader.onload = ev => parseHealthFile(file, ev.target.result);
-                  reader.readAsText(file);
-                }} />
-              </label>
-              {healthData && <div style={{ marginTop: 10, padding: 10, background: "#0a1a0a", borderRadius: 8, fontSize: 11, color: "#34d399" }}>✓ Daten erfolgreich geladen</div>}
-            </Card>
 
-            <Card title="Health-Daten" accent="#f472b6" icon="📊">
+            {/* Status Banner */}
+            <div style={{ gridColumn: "span 2", padding: "12px 16px", borderRadius: 12, background: garminLoading ? "#1a1a2e" : healthData?.source === "garmin" ? "#0a1a0a" : "#1a1000", border: `1px solid ${garminLoading ? "#2a2a4a" : healthData?.source === "garmin" ? "#34d39944" : "#f59e0b44"}`, display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ fontSize: 18 }}>{garminLoading ? "⏳" : healthData?.source === "garmin" ? "✅" : "⚠️"}</span>
+              <div>
+                <div style={{ fontSize: 13, color: garminLoading ? "#6b6b9a" : healthData?.source === "garmin" ? "#34d399" : "#f59e0b" }}>
+                  {garminLoading ? "Garmin Daten werden geladen..." : healthData?.source === "garmin" ? `Garmin Daten automatisch geladen · Stand: ${healthData.date}` : "Keine Garmin Daten – führe python3 garmin_sync.py im Terminal aus"}
+                </div>
+                {healthData?.source === "garmin" && <div style={{ fontSize: 11, color: "#4a4a6a", marginTop: 2 }}>Täglich automatisch um 6:00 Uhr aktualisiert</div>}
+              </div>
+            </div>
+
+            {/* Health Daten */}
+            <Card title="Heutige Garmin-Daten" accent="#f472b6" icon="⌚">
               {healthData ? (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <Stat label="Schritte" value={healthData.steps?.toLocaleString() || "—"} color="#f472b6" />
-                  <Stat label="Ruhepuls" value={healthData.heartRate ? `${healthData.heartRate} bpm` : "—"} color="#f87171" />
-                  <Stat label="Schlaf" value={healthData.sleep ? `${healthData.sleep}h` : "—"} color="#a78bfa" />
-                  <Stat label="Gewicht" value={healthData.weight ? `${healthData.weight} kg` : "—"} color="#60a5fa" />
-                  {healthData.bodyBattery != null && <Stat label="Body Battery" value={`${healthData.bodyBattery}%`} color="#34d399" />}
-                  {healthData.stress != null && <Stat label="Stress Ø" value={healthData.stress} color="#f59e0b" />}
+                  <Stat label="Ruhepuls" value={healthData.resting_hr ? `${healthData.resting_hr} bpm` : "—"} color="#f87171" />
+                  <Stat label="Schlaf" value={healthData.sleep_hours ? `${healthData.sleep_hours}h` : "—"} color="#a78bfa" />
+                  <Stat label="Tiefschlaf" value={healthData.deep_sleep_hours ? `${healthData.deep_sleep_hours}h` : "—"} color="#7c3aed" />
+                  <Stat label="Body Battery" value={healthData.body_battery != null ? `${healthData.body_battery}%` : "—"} color="#34d399" />
+                  <Stat label="Stress Ø" value={healthData.avg_stress != null ? healthData.avg_stress : "—"} color="#f59e0b" />
                 </div>
               ) : (
                 <div style={{ textAlign: "center", color: "#3a3a5c", fontSize: 13, padding: 30, lineHeight: 1.8 }}>
-                  Noch keine Daten importiert.<br />
-                  <span style={{ fontSize: 11, color: "#2a2a4a" }}>Lade eine Garmin oder Apple Health Datei hoch.</span>
+                  {garminLoading ? "Laden..." : "Keine Daten verfügbar.\nFühre garmin_sync.py aus."}
                 </div>
               )}
             </Card>
 
-            <Card title="KI-Coach" accent="#34d399" icon="🤖" extraStyle={{ gridColumn: "span 2" }}>
-              {healthData ? (
+            {/* Body Battery Verlauf */}
+            <Card title="Body Battery" accent="#34d399" icon="⚡">
+              {healthData?.body_battery != null ? (
                 <div>
-                  <div style={{ fontSize: 12, color: "#6b6b9a", marginBottom: 10 }}>Empfehlung basierend auf deinen heutigen Daten:</div>
-                  <div style={{ padding: 16, background: "#0a1a0a", borderRadius: 10, border: `1px solid ${getCoachMessage()?.color}33` }}>
-                    <div style={{ fontSize: 14, color: getCoachMessage()?.color, lineHeight: 1.7 }}>{getCoachMessage()?.msg}</div>
+                  <div style={{ display: "flex", alignItems: "flex-end", gap: 4, marginBottom: 16, height: 80 }}>
+                    {[20, 35, 50, 42, 38, 30, healthData.body_battery].map((val, i) => (
+                      <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+                        <div style={{ width: "100%", background: i === 6 ? "#34d399" : "#1a1a2e", borderRadius: "4px 4px 0 0", height: `${(val / 100) * 70}px`, transition: "height 0.5s" }} />
+                      </div>
+                    ))}
                   </div>
-                  <div style={{ marginTop: 10, fontSize: 11, color: "#4a4a6a" }}>
-                    🚀 In Phase 3 verbinden wir die Garmin API direkt – dann läuft das vollautomatisch täglich.
+                  <div style={{ textAlign: "center" }}>
+                    <div style={{ fontFamily: "'Syne',sans-serif", fontSize: 48, fontWeight: 800, color: healthData.body_battery >= 70 ? "#34d399" : healthData.body_battery >= 40 ? "#f59e0b" : "#f87171" }}>
+                      {healthData.body_battery}
+                    </div>
+                    <div style={{ fontSize: 12, color: "#6b6b9a" }}>von 100%</div>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ textAlign: "center", color: "#3a3a5c", fontSize: 13, padding: 30 }}>Keine Daten</div>
+              )}
+            </Card>
+
+            {/* KI Coach */}
+            <Card title="KI-Coach Empfehlung" accent="#a78bfa" icon="🤖" extraStyle={{ gridColumn: "span 2" }}>
+              {healthData?.recommendation ? (
+                <div>
+                  <div style={{ padding: 20, background: "#0d0d20", borderRadius: 12, border: `1px solid ${healthData.recommendation.level === "high" ? "#34d39944" : healthData.recommendation.level === "medium" ? "#f59e0b44" : "#f8717144"}`, marginBottom: 16 }}>
+                    <div style={{ fontSize: 16, color: healthData.recommendation.level === "high" ? "#34d399" : healthData.recommendation.level === "medium" ? "#f59e0b" : "#f87171", lineHeight: 1.7, fontFamily: "'Syne',sans-serif", fontWeight: 600 }}>
+                      {healthData.recommendation.text}
+                    </div>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+                    <div style={{ padding: "10px 14px", borderRadius: 10, background: "#111120", fontSize: 12 }}>
+                      <div style={{ color: "#4a4a6a", marginBottom: 4 }}>Empfohlene Aktivität</div>
+                      <div style={{ color: "#e8e6f0" }}>{healthData.recommendation.level === "high" ? "Krafttraining / Laufen" : healthData.recommendation.level === "medium" ? "Leichter Lauf / Radfahren" : "Yoga / Spaziergang"}</div>
+                    </div>
+                    <div style={{ padding: "10px 14px", borderRadius: 10, background: "#111120", fontSize: 12 }}>
+                      <div style={{ color: "#4a4a6a", marginBottom: 4 }}>Empfohlene Dauer</div>
+                      <div style={{ color: "#e8e6f0" }}>{healthData.recommendation.level === "high" ? "45-60 Min" : healthData.recommendation.level === "medium" ? "30-45 Min" : "20-30 Min"}</div>
+                    </div>
+                    <div style={{ padding: "10px 14px", borderRadius: 10, background: "#111120", fontSize: 12 }}>
+                      <div style={{ color: "#4a4a6a", marginBottom: 4 }}>Intensität</div>
+                      <div style={{ color: "#e8e6f0" }}>{healthData.recommendation.level === "high" ? "Hoch" : healthData.recommendation.level === "medium" ? "Mittel" : "Niedrig"}</div>
+                    </div>
                   </div>
                 </div>
               ) : (
                 <div style={{ textAlign: "center", color: "#3a3a5c", fontSize: 13, padding: 24, lineHeight: 1.8 }}>
-                  Importiere zuerst deine Health-Daten.<br />
-                  <span style={{ fontSize: 11, color: "#2a2a4a" }}>Garmin Connect API Anbindung kommt in Phase 3 🚀</span>
+                  {garminLoading ? "Lade Empfehlung..." : "Führe garmin_sync.py aus um eine Empfehlung zu erhalten."}
                 </div>
               )}
             </Card>
