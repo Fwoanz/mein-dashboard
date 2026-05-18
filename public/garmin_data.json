@@ -1,14 +1,18 @@
 {
   "date": "2026-05-18",
-  "steps": 106,
-  "sleep_hours": null,
-  "deep_sleep_hours": null,
-  "rem_sleep_hours": null,
-  "body_battery": 26,
+  "steps": 5675,
+  "sleep_hours": 3.8,
+  "deep_sleep_hours": 1.1,
+  "rem_sleep_hours": 0.2,
+  "body_battery": 16,
   "avg_stress": 34,
-  "resting_hr": 61,
+  "resting_hr": 54,
   "recommendation": {
     "text": "Body Battery niedrig - heute Erholung, Yoga oder Spaziergang.",
     "level": "low"
-  }
+  },
+  "optimal_bedtime": "22:00",
+  "optimal_wakeup": "06:00",
+  "optimal_sleep_duration": "8.0h",
+  "last_updated": "21:41"
 }
